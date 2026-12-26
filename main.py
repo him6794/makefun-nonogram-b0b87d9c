@@ -42,14 +42,15 @@ def enumerate_masks(clue, width):
 def build_index(masks, limit):
     """has_one[c]: placements with bit c set; has_zero[c]: bit c clear."""
     has_one = [0] * limit
-    has_zero = [0] * limit
     for i, mask in enumerate(masks):
         bit = 1 << i
-        for c in range(limit):
-            if mask >> c & 1:
-                has_one[c] |= bit
-            else:
-                has_zero[c] |= bit
+        m = mask
+        while m:
+            low = m & -m
+            has_one[low.bit_length() - 1] |= bit
+            m ^= low
+    full = (1 << len(masks)) - 1
+    has_zero = [full & ~v for v in has_one]
     return has_one, has_zero
 
 
@@ -120,13 +121,25 @@ def solve(rows_clues, cols_clues, height, width):
             if not new_one and not new_zero:
                 continue
             if is_row:
-                for cell in range(width):
-                    if (new_one >> cell) & 1:
-                        nxt = col_state[cell] & col_index[cell][0][line]
-                    elif (new_zero >> cell) & 1:
-                        nxt = col_state[cell] & col_index[cell][1][line]
-                    else:
-                        continue
+                rest = new_one
+                while rest:
+                    low = rest & -rest
+                    cell = low.bit_length() - 1
+                    rest ^= low
+                    nxt = col_state[cell] & col_index[cell][0][line]
+                    if not nxt:
+                        return False
+                    if nxt != col_state[cell]:
+                        col_state[cell] = nxt
+                        if not queued[height + cell]:
+                            queue.append((False, cell))
+                            queued[height + cell] = True
+                rest = new_zero
+                while rest:
+                    low = rest & -rest
+                    cell = low.bit_length() - 1
+                    rest ^= low
+                    nxt = col_state[cell] & col_index[cell][1][line]
                     if not nxt:
                         return False
                     if nxt != col_state[cell]:
@@ -135,13 +148,25 @@ def solve(rows_clues, cols_clues, height, width):
                             queue.append((False, cell))
                             queued[height + cell] = True
             else:
-                for row in range(height):
-                    if (new_one >> row) & 1:
-                        nxt = row_state[row] & row_index[row][0][line]
-                    elif (new_zero >> row) & 1:
-                        nxt = row_state[row] & row_index[row][1][line]
-                    else:
-                        continue
+                rest = new_one
+                while rest:
+                    low = rest & -rest
+                    row = low.bit_length() - 1
+                    rest ^= low
+                    nxt = row_state[row] & row_index[row][0][line]
+                    if not nxt:
+                        return False
+                    if nxt != row_state[row]:
+                        row_state[row] = nxt
+                        if not queued[row]:
+                            queue.append((True, row))
+                            queued[row] = True
+                rest = new_zero
+                while rest:
+                    low = rest & -rest
+                    row = low.bit_length() - 1
+                    rest ^= low
+                    nxt = row_state[row] & row_index[row][1][line]
                     if not nxt:
                         return False
                     if nxt != row_state[row]:
