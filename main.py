@@ -13,6 +13,7 @@ import sys
 sys.setrecursionlimit(10000)
 
 
+_PATS_CACHE={}; _IDX_CACHE={}
 def all_placements(clue, width):
     if clue == [0]:
         return [0]
@@ -49,20 +50,23 @@ def build_index(pats, width):
 
 
 def solve(rows_clues, cols_clues, R, C):
-    cache = {}
-
     def pats_for(clue, width):
         key = (tuple(clue), width)
-        if key not in cache:
-            cache[key] = all_placements(clue, width)
-        return cache[key]
+        if key not in _PATS_CACHE:
+            _PATS_CACHE[key] = all_placements(clue, width)
+        return _PATS_CACHE[key]
 
     row_pats = [pats_for(clue, C) for clue in rows_clues]
     col_pats = [pats_for(clue, R) for clue in cols_clues]
     if any(not p for p in row_pats + col_pats):
         return None
-    row_idx = [build_index(p, C) for p in row_pats]
-    col_idx = [build_index(p, R) for p in col_pats]
+    def idx_for(clue, width, pats):
+        key = (tuple(clue), width)
+        if key not in _IDX_CACHE:
+            _IDX_CACHE[key] = build_index(pats, width)
+        return _IDX_CACHE[key]
+    row_idx = [idx_for(clue, C, p) for clue, p in zip(rows_clues, row_pats)]
+    col_idx = [idx_for(clue, R, p) for clue, p in zip(cols_clues, col_pats)]
     row_full = [(1 << len(p)) - 1 for p in row_pats]
     col_full = [(1 << len(p)) - 1 for p in col_pats]
 
