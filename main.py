@@ -172,6 +172,24 @@ def solve(rows_clues, cols_clues, R, C):
                     break
         if not best_pats:
             return None
+        # Branch on a column only when it is nearly forced (<=3
+        # alive placements) and clearly fewer than the best row.
+        best_c, best_cidx = -1, None
+        for c in range(C):
+            cnt = state[c].bit_count()
+            if cnt <= 1 or cnt > 3 or cnt >= len(best_pats):
+                continue
+            if best_cidx is None or cnt < len(best_cidx):
+                best_c, best_cidx = c, [i for i in range(len(col_pats[c]))
+                                        if state[c] >> i & 1]
+        if best_c >= 0:
+            for i in best_cidx:
+                new_state = state[:]
+                new_state[best_c] = 1 << i
+                out = search(done_mask, new_state, chosen)
+                if out is not None:
+                    return out
+            return None
         # Try placements that shrink the column states most first.
         scored = []
         for m in best_pats:
