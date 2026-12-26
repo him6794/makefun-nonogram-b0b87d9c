@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""Nonogram solver: column bitsets + unit propagation + branching.
+"""Nonogram solver v2: bidirectional bitset propagation + MRV branching.
 
-Each column tracks a bitset of placements still consistent with the
-rows fixed so far; a row is feasible only where every column keeps a
-placement with the needed bit. Rows whose feasible set shrinks to one
-placement are applied before branching; columns with at most three
-alive placements are branched on when they beat the best row.
-Placements are cached per clue. Standard library only; one puzzle per
-input file."""
+Each row/column keeps a bitset of placements still consistent with all
+forced cells. A queue propagates forced cells (cells where all surviving
+placements agree) between perpendicular lines. Branching picks the
+undecided line with fewest feasible placements. Standard library only.
+"""
 
 import os
 import sys
@@ -15,204 +13,203 @@ import sys
 sys.setrecursionlimit(10000)
 
 
-def enumerate_masks(clue, width):
-    """All bitmasks (bit i set = filled) of length `width` whose filled
-    runs match `clue` exactly. Clue [0] means an empty line."""
+def all_placements(clue, width):
     if clue == [0]:
         return [0]
-    masks = []
+    pats = []
     n = len(clue)
     suffix_min = [0] * (n + 1)
     for i in range(n - 1, -1, -1):
         suffix_min[i] = suffix_min[i + 1] + clue[i] + (1 if i + 1 < n else 0)
 
-    def walk(i, pos, mask):
+    def rec(i, pos, mask):
         if i == n:
-            masks.append(mask)
+            pats.append(mask)
             return
         for start in range(pos, width - suffix_min[i] + 1):
-            walk(i + 1, start + clue[i] + 1,
-                 mask | (((1 << clue[i]) - 1) << start))
+            rec(i + 1, start + clue[i] + 1,
+                mask | (((1 << clue[i]) - 1) << start))
 
-    walk(0, 0, 0)
-    return masks
+    rec(0, 0, 0)
+    return pats
+
+
+def build_index(pats, width):
+    """ones[c]: bitset over placements with bit c set; zeros[c]: bit c clear."""
+    ones = [0] * width
+    zeros = [0] * width
+    for i, p in enumerate(pats):
+        bit = 1 << i
+        for c in range(width):
+            if p >> c & 1:
+                ones[c] |= bit
+            else:
+                zeros[c] |= bit
+    return ones, zeros
 
 
 def solve(rows_clues, cols_clues, R, C):
-    mask_cache = {}
+    cache = {}
 
-    def masks_for(clue, width):
+    def pats_for(clue, width):
         key = (tuple(clue), width)
-        if key not in mask_cache:
-            mask_cache[key] = enumerate_masks(clue, width)
-        return mask_cache[key]
+        if key not in cache:
+            cache[key] = all_placements(clue, width)
+        return cache[key]
 
-    row_masks = [masks_for(clue, C) for clue in rows_clues]
-    col_masks = [masks_for(clue, R) for clue in cols_clues]
-    # col_has_one[c][r]: bitset over column placements with bit r set;
-    # col_has_zero[c][r]: bitset over column placements with bit r clear.
-    col_has_one, col_has_zero = [], []
-    for c in range(C):
-        ones = [0] * R
-        zeros = [0] * R
-        for i, p in enumerate(col_masks[c]):
-            for r in range(R):
-                if p >> r & 1:
-                    ones[r] |= 1 << i
-                else:
-                    zeros[r] |= 1 << i
-        col_has_one.append(ones)
-        col_has_zero.append(zeros)
-    try_order = sorted(range(R), key=lambda r: len(row_masks[r]))
-    feasibility_cache = {}
-    all_fixed = (1 << R) - 1
+    row_pats = [pats_for(clue, C) for clue in rows_clues]
+    col_pats = [pats_for(clue, R) for clue in cols_clues]
+    if any(not p for p in row_pats + col_pats):
+        return None
+    row_idx = [build_index(p, C) for p in row_pats]
+    col_idx = [build_index(p, R) for p in col_pats]
+    row_full = [(1 << len(p)) - 1 for p in row_pats]
+    col_full = [(1 << len(p)) - 1 for p in col_pats]
 
-    def feasible(r, must_fill, must_clear):
-        key = (r, must_fill, must_clear)
-        feas = feasibility_cache.get(key)
-        if feas is None:
-            feas = [m for m in row_masks[r]
-                    if m & must_fill == must_fill and not (m & must_clear)]
-            feasibility_cache[key] = feas
-        return feas
+    forced_cache = {}
 
-    def forced_cells(fixed_mask, col_state):
-        fill_forced = [0] * R
-        clear_forced = [0] * R
-        pending = []
-        remaining = (~fixed_mask) & all_fixed
-        while remaining:
-            low = remaining & -remaining
-            pending.append(low.bit_length() - 1)
-            remaining ^= low
-        for c in range(C):
-            st = col_state[c]
-            ones_c, zeros_c = col_has_one[c], col_has_zero[c]
-            bit = 1 << c
-            for r in pending:
-                if st & ones_c[r] and not (st & zeros_c[r]):
-                    fill_forced[r] |= bit
-                elif st & zeros_c[r] and not (st & ones_c[r]):
-                    clear_forced[r] |= bit
-        return fill_forced, clear_forced
+    def forced_masks(is_row, idx, S):
+        key = (is_row, idx, S)
+        got = forced_cache.get(key)
+        if got is not None:
+            return got
+        ones, zeros = row_idx[idx] if is_row else col_idx[idx]
+        f1 = 0
+        f0 = 0
+        width = C if is_row else R
+        for c in range(width):
+            if S & ones[c] == 0:
+                f0 |= 1 << c
+            elif S & zeros[c] == 0:
+                f1 |= 1 << c
+        forced_cache[key] = (f1, f0)
+        return f1, f0
 
-    def narrow_state(r, m, col_state):
-        new_state = []
-        for c in range(C):
-            ns = col_state[c] & (col_has_one[c][r] if m >> c & 1
-                                 else col_has_zero[c][r])
-            if not ns:
-                return None
-            new_state.append(ns)
-        return new_state
-
-    def search(fixed_mask, col_state, chosen):
-        if fixed_mask == all_fixed:
-            return chosen
-        # Unit propagation: apply every row whose feasible set has
-        # shrunk to a single placement, repeatedly, before branching.
-        while True:
-            fill_forced, clear_forced = forced_cells(fixed_mask, col_state)
-            forced_rows = []
-            for r in try_order:
-                if fixed_mask >> r & 1:
-                    continue
-                feas = feasible(r, fill_forced[r], clear_forced[r])
-                if len(feas) == 1:
-                    forced_rows.append((r, feas[0]))
-                elif not feas:
-                    return None
-            # Row-forced bits: cells all surviving placements of a
-            # row agree on restrict the column bitsets too.
-            row_forced = False
-            for r in try_order:
-                if fixed_mask >> r & 1:
-                    continue
-                feas = feasible(r, fill_forced[r], clear_forced[r])
-                if len(feas) <= 1:
-                    continue
-                and_m, or_m = feas[0], feas[0]
-                for m in feas[1:]:
-                    and_m &= m
-                    or_m |= m
+    def propagate(row_state, col_state, queue):
+        applied1 = [0] * (R + C)
+        applied0 = [0] * (R + C)
+        in_q = [False] * (R + C)
+        for is_row, idx in queue:
+            in_q[idx if is_row else R + idx] = True
+        head = 0
+        while head < len(queue):
+            is_row, idx = queue[head]
+            head += 1
+            lid = idx if is_row else R + idx
+            in_q[lid] = False
+            S = row_state[idx] if is_row else col_state[idx]
+            if not S:
+                return False
+            f1, f0 = forced_masks(is_row, idx, S)
+            d1 = f1 & ~applied1[lid]
+            d0 = f0 & ~applied0[lid]
+            applied1[lid] = f1
+            applied0[lid] = f0
+            if not d1 and not d0:
+                continue
+            if is_row:
                 for c in range(C):
-                    if (fill_forced[r] >> c) & 1 or (clear_forced[r] >> c) & 1:
-                        continue
-                    if (and_m >> c) & 1:
-                        ns = col_state[c] & col_has_one[c][r]
-                    elif not (or_m >> c) & 1:
-                        ns = col_state[c] & col_has_zero[c][r]
+                    if (d1 >> c) & 1:
+                        ns = col_state[c] & col_idx[c][0][idx]
+                    elif (d0 >> c) & 1:
+                        ns = col_state[c] & col_idx[c][1][idx]
                     else:
                         continue
                     if not ns:
-                        return None
+                        return False
                     if ns != col_state[c]:
                         col_state[c] = ns
-                        row_forced = True
-            if not forced_rows and not row_forced:
-                break
-            for r, m in forced_rows:
-                if fixed_mask >> r & 1:
-                    continue
-                new_state = narrow_state(r, m, col_state)
-                if new_state is None:
-                    return None
-                col_state = new_state
-                fixed_mask |= 1 << r
-                chosen[r] = m
-            if fixed_mask == all_fixed:
-                return chosen
-        # Undecided row with fewest feasible placements.
-        best_r, best_pats = -1, None  # branch candidate, refined below
-        for r in try_order:
-            if fixed_mask >> r & 1:
-                continue
-            feas = feasible(r, fill_forced[r], clear_forced[r])
-            if best_pats is None or len(feas) < len(best_pats):
-                best_r, best_pats = r, feas
-                if len(feas) <= 2:
-                    break
-        if not best_pats:
-            return None
-        # Branch on a column only when it is nearly forced (<=3
-        # alive placements) and clearly fewer than the best row.
-        best_c, best_cidx = -1, None
+                        if not in_q[R + c]:
+                            queue.append((False, c))
+                            in_q[R + c] = True
+            else:
+                for r in range(R):
+                    if (d1 >> r) & 1:
+                        ns = row_state[r] & row_idx[r][0][idx]
+                    elif (d0 >> r) & 1:
+                        ns = row_state[r] & row_idx[r][1][idx]
+                    else:
+                        continue
+                    if not ns:
+                        return False
+                    if ns != row_state[r]:
+                        row_state[r] = ns
+                        if not in_q[r]:
+                            queue.append((True, r))
+                            in_q[r] = True
+        return True
+
+    def search(row_state, col_state):
+        # pick undecided line with fewest feasible placements
+        best = None  # (count, is_row, idx)
+        for r in range(R):
+            cnt = row_state[r].bit_count()
+            if cnt > 1 and (best is None or cnt < best[0]):
+                best = (cnt, True, r)
         for c in range(C):
             cnt = col_state[c].bit_count()
-            if cnt <= 1 or cnt > 3 or cnt >= len(best_pats):
-                continue
-            if best_cidx is None or cnt < len(best_cidx):
-                best_c, best_cidx = c, [i for i in range(len(col_masks[c]))
-                                        if col_state[c] >> i & 1]
-        if best_c >= 0:
-            for i in best_cidx:
-                new_state = col_state[:]
-                new_state[best_c] = 1 << i
-                out = search(fixed_mask, new_state, chosen)
+            if cnt > 1 and (best is None or cnt < best[0]):
+                best = (cnt, False, c)
+        if best is None:
+            return row_state, col_state
+        _, is_row, idx = best
+        pats = row_pats[idx] if is_row else col_pats[idx]
+        S = row_state[idx] if is_row else col_state[idx]
+        # try placements, most-constraining first (largest runs first is
+        # arbitrary; use placement order)
+        cands = []
+        m = S
+        while m:
+            bit = m & -m
+            m ^= bit
+            cands.append(bit)
+        # most-constraining first: placements that leave the fewest
+        # perpendicular placements survive tend to fail/propagate sooner
+        def score(bit):
+            p = pats[bit.bit_length() - 1]
+            if is_row:
+                tot = 0
+                for c in range(C):
+                    tot += (col_state[c] & (col_idx[c][0][idx] if p >> c & 1 else col_idx[c][1][idx])).bit_count()
+            else:
+                tot = 0
+                for r in range(R):
+                    tot += (row_state[r] & (row_idx[r][0][idx] if p >> r & 1 else row_idx[r][1][idx])).bit_count()
+            return tot
+        cands.sort(key=score)
+        for bit in cands:
+            rs = row_state[:]
+            cs = col_state[:]
+            if is_row:
+                rs[idx] = bit
+                q = [(True, idx)]
+            else:
+                cs[idx] = bit
+                q = [(False, idx)]
+            if propagate(rs, cs, q):
+                out = search(rs, cs)
                 if out is not None:
                     return out
-            return None
-        # Try placements that shrink the column states most first.
-        scored = []
-        for m in best_pats:
-            new_state = narrow_state(best_r, m, col_state)
-            if new_state is not None:
-                scored.append((sum(x.bit_count() for x in new_state),
-                               m, new_state))
-        scored.sort(key=lambda t: t[0])
-        for _, m, new_state in scored:
-            chosen[best_r] = m
-            out = search(fixed_mask | (1 << best_r), new_state, chosen)
-            if out is not None:
-                return out
         return None
 
-    initial_state = [(1 << len(col_masks[c])) - 1 for c in range(C)]
-    sol = search(0, initial_state, [-1] * R)
-    if sol is None:
+    rs0 = row_full[:]
+    cs0 = col_full[:]
+    init_q = [(True, r) for r in range(R)] + [(False, c) for c in range(C)]
+    if not propagate(rs0, cs0, init_q):
         return None
-    return ["".join("#" if sol[r] >> c & 1 else "." for c in range(C))
-            for r in range(R)]
+    out = search(rs0, cs0)
+    if out is None:
+        return None
+    rs, _ = out
+    sol = []
+    for r in range(R):
+        S = rs[r]
+        # single placement remains
+        if S == 0 or S & (S - 1):
+            return None
+        p = row_pats[r][S.bit_length() - 1]
+        sol.append("".join("#" if p >> c & 1 else "." for c in range(C)))
+    return sol
 
 
 def main():
