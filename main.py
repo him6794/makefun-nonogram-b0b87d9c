@@ -179,12 +179,13 @@ def solve(rows_clues, cols_clues, height, width):
     def search(row_state, col_state):
         # Undecided line with the fewest feasible placements.
         target = None  # (count, is_row, line)
+        _bc = int.bit_count
         for row in range(height):
-            count = row_state[row].bit_count()
+            count = _bc(row_state[row])
             if count > 1 and (target is None or count < target[0]):
                 target = (count, True, row)
         for col in range(width):
-            count = col_state[col].bit_count()
+            count = _bc(col_state[col])
             if count > 1 and (target is None or count < target[0]):
                 target = (count, False, col)
         if target is None:
