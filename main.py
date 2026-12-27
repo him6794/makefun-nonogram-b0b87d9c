@@ -200,24 +200,6 @@ def solve(rows_clues, cols_clues, height, width):
             rest ^= bit
             options.append(bit)
 
-        def constraint_cost(bit):
-            mask = masks[bit.bit_length() - 1]
-            total = 0
-            if is_row:
-                for cell in range(width):
-                    total += (col_state[cell] &
-                              (col_index[cell][0][line]
-                               if mask >> cell & 1
-                               else col_index[cell][1][line])).bit_count()
-            else:
-                for row in range(height):
-                    total += (row_state[row] &
-                              (row_index[row][0][line]
-                               if mask >> row & 1
-                               else row_index[row][1][line])).bit_count()
-            return total
-
-        options.sort(key=constraint_cost)
         for bit in options:
             rows_copy = row_state[:]
             cols_copy = col_state[:]
