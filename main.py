@@ -101,7 +101,7 @@ def solve(rows_clues, cols_clues, height, width):
     def narrow_state(row_state, col_state, queue):
         applied_one = [0] * (height + width)
         applied_zero = [0] * (height + width)
-        queued = [False] * (height + width)
+        queued = bytearray(height + width)
         for is_row, line in queue:
             queued[line if is_row else height + line] = True
         head = 0
