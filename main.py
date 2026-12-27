@@ -31,9 +31,10 @@ def enumerate_masks(clue, width):
         if run == runs:
             found.append(mask)
             return
+        clue_r = clue[run]
+        run_mask = (1 << clue_r) - 1
         for start in range(pos, width - tail[run] + 1):
-            descend(run + 1, start + clue[run] + 1,
-                    mask | (((1 << clue[run]) - 1) << start))
+            descend(run + 1, start + clue_r + 1, mask | (run_mask << start))
 
     descend(0, 0, 0)
     return found
