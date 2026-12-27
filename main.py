@@ -39,16 +39,19 @@ def enumerate_masks(clue, width):
     return found
 
 
+_BYTE_SET = [tuple(j for j in range(8) if b >> j & 1) for b in range(256)]
+
+
 def build_index(masks, limit):
     """has_one[c]: placements with bit c set; has_zero[c]: bit c clear."""
     has_one = [0] * limit
+    nbytes = (limit + 7) // 8
     for i, mask in enumerate(masks):
         bit = 1 << i
-        m = mask
-        while m:
-            low = m & -m
-            has_one[low.bit_length() - 1] |= bit
-            m ^= low
+        for bi, b in enumerate(mask.to_bytes(nbytes, "little")):
+            if b:
+                for off in _BYTE_SET[b]:
+                    has_one[bi * 8 + off] |= bit
     full = (1 << len(masks)) - 1
     has_zero = [full & ~v for v in has_one]
     return has_one, has_zero
