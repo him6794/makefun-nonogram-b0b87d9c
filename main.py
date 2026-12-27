@@ -79,11 +79,12 @@ def solve(rows_clues, cols_clues, height, width):
     row_full = [(1 << len(m)) - 1 for m in row_masks]
     col_full = [(1 << len(m)) - 1 for m in col_masks]
 
-    forced_cache = {}
+    forced_cache_row = [dict() for _ in range(height)]
+    forced_cache_col = [dict() for _ in range(width)]
 
     def forced_cells(is_row, line, state):
-        key = (is_row, line, state)
-        got = forced_cache.get(key)
+        cache = forced_cache_row[line] if is_row else forced_cache_col[line]
+        got = cache.get(state)
         if got is not None:
             return got
         has_one, has_zero = row_index[line] if is_row else col_index[line]
@@ -95,7 +96,7 @@ def solve(rows_clues, cols_clues, height, width):
                 forced_zero |= 1 << cell
             elif state & has_zero[cell] == 0:
                 forced_one |= 1 << cell
-        forced_cache[key] = (forced_one, forced_zero)
+        cache[state] = (forced_one, forced_zero)
         return forced_one, forced_zero
 
     def narrow_state(row_state, col_state, queue):
