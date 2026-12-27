@@ -47,11 +47,12 @@ def build_index(masks, limit):
     """has_one[c]: placements with bit c set; has_zero[c]: bit c clear."""
     has_one = [0] * limit
     nbytes = (limit + 7) // 8
+    _bs = _BYTE_SET
     for i, mask in enumerate(masks):
         bit = 1 << i
         for bi, b in enumerate(mask.to_bytes(nbytes, "little")):
             if b:
-                for off in _BYTE_SET[b]:
+                for off in _bs[b]:
                     has_one[bi * 8 + off] |= bit
     full = (1 << len(masks)) - 1
     has_zero = [full & ~v for v in has_one]
