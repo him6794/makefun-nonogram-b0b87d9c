@@ -131,7 +131,13 @@ def solve(rows_clues, cols_clues, height, width):
             state = row_state[line] if is_row else col_state[line]
             if not state:
                 return False
-            f_one, f_zero = forced_cells(is_row, line, state)
+            if state & (state - 1) == 0:
+                # Single feasible placement: forced cells are the mask itself.
+                _mask = (row_masks[line] if is_row else col_masks[line])[state.bit_length() - 1]
+                f_one = _mask
+                f_zero = ((1 << (width if is_row else height)) - 1) ^ _mask
+            else:
+                f_one, f_zero = forced_cells(is_row, line, state)
             new_one = f_one & ~applied_one[lid]
             new_zero = f_zero & ~applied_zero[lid]
             applied_one[lid] = f_one
