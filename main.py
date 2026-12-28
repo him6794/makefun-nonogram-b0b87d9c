@@ -92,14 +92,14 @@ def solve(rows_clues, cols_clues, height, width):
         got = cache.get(state)
         if got is not None:
             return got
-        has_one, has_zero = row_index[line] if is_row else col_index[line]
+        _ho, _hz = row_index[line] if is_row else col_index[line]
         forced_one = 0
         forced_zero = 0
         span = width if is_row else height
         for cell in range(span):
-            if state & has_one[cell] == 0:
+            if state & _ho[cell] == 0:
                 forced_zero |= 1 << cell
-            elif state & has_zero[cell] == 0:
+            elif state & _hz[cell] == 0:
                 forced_one |= 1 << cell
         cache[state] = (forced_one, forced_zero)
         return forced_one, forced_zero
