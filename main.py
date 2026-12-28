@@ -202,6 +202,7 @@ def solve(rows_clues, cols_clues, height, width):
             count = _bc(row_state[row])
             if count > 1 and (target is None or count < target[0]):
                 target = (count, True, row)
+                if count == 2: break
         for col in range(width):
             count = _bc(col_state[col])
             if count > 1 and (target is None or count < target[0]):
