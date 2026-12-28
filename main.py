@@ -204,6 +204,8 @@ def solve(rows_clues, cols_clues, height, width):
                 target = (count, True, row)
                 if count == 2: break
         for col in range(width):
+            if target is not None and target[0] == 2:
+                break
             count = _bc(col_state[col])
             if count > 1 and (target is None or count < target[0]):
                 target = (count, False, col)
