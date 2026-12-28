@@ -45,6 +45,18 @@ _BYTE_SET = [tuple(j for j in range(8) if b >> j & 1) for b in range(256)]
 
 def build_index(masks, limit):
     """has_one[c]: placements with bit c set; has_zero[c]: bit c clear."""
+    try:
+        import numpy as _np
+    except Exception:
+        _np = None
+    if _np is not None and len(masks) > 256:
+        arr = _np.array(masks, dtype=_np.uint64)
+        has_one = []
+        for c in range(limit):
+            packed = _np.packbits((arr >> _np.uint64(c)) & _np.uint64(1), bitorder='little')
+            has_one.append(int.from_bytes(packed.tobytes(), "little"))
+        full = (1 << len(masks)) - 1
+        return has_one, [full & ~v for v in has_one]
     has_one = [0] * limit
     nbytes = (limit + 7) // 8
     _bs = _BYTE_SET
