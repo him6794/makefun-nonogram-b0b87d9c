@@ -104,6 +104,20 @@ def solve(rows_clues, cols_clues, height, width):
         got = cache.get(state)
         if got is not None:
             return got
+        if state.bit_count() <= 8:
+            # Few placements left: AND/OR over the masks directly.
+            _masks = row_masks[line] if is_row else col_masks[line]
+            forced_one = -1
+            forced_zero = 0
+            rest = state
+            while rest:
+                low = rest & -rest
+                rest ^= low
+                _m = _masks[low.bit_length() - 1]
+                forced_one &= _m
+                forced_zero |= _m
+            cache[state] = (forced_one, ((1 << (width if is_row else height)) - 1) ^ forced_zero)
+            return cache[state]
         _ho, _hz = row_index[line] if is_row else col_index[line]
         forced_one = 0
         forced_zero = 0
