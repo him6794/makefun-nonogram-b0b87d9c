@@ -27,16 +27,17 @@ def enumerate_masks(clue, width):
     for i in range(runs - 1, -1, -1):
         tail[i] = tail[i + 1] + clue[i] + (1 if i + 1 < runs else 0)
 
-    def descend(run, pos, mask):
+    # Iterative descent: explicit stack of (run, next_start, mask).
+    stack = [(0, 0, 0)]
+    while stack:
+        run, pos, mask = stack.pop()
         if run == runs:
             found.append(mask)
-            return
+            continue
         clue_r = clue[run]
         run_mask = (1 << clue_r) - 1
-        for start in range(pos, width - tail[run] + 1):
-            descend(run + 1, start + clue_r + 1, mask | (run_mask << start))
-
-    descend(0, 0, 0)
+        for start in range(width - tail[run], pos - 1, -1):
+            stack.append((run + 1, start + clue_r + 1, mask | (run_mask << start)))
     return found
 
 
