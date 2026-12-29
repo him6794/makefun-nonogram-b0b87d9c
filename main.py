@@ -59,14 +59,13 @@ def build_index(masks, limit):
         full = (1 << len(masks)) - 1
         return has_one, [full & ~v for v in has_one]
     has_one = [0] * limit
-    nbytes = (limit + 7) // 8
-    _bs = _BYTE_SET
     for i, mask in enumerate(masks):
         bit = 1 << i
-        for bi, b in enumerate(mask.to_bytes(nbytes, "little")):
-            if b:
-                for off in _bs[b]:
-                    has_one[bi * 8 + off] |= bit
+        m = mask
+        while m:
+            low = m & -m
+            has_one[low.bit_length() - 1] |= bit
+            m ^= low
     full = (1 << len(masks)) - 1
     has_zero = [full & ~v for v in has_one]
     return has_one, has_zero
